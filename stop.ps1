@@ -1,4 +1,4 @@
-﻿# 停止自动播放：powershell -ExecutionPolicy Bypass -File D:\wpx\dsh\zhihuishu-course\stop.ps1
+﻿﻿# 停止自动播放（源码模式）：powershell -ExecutionPolicy Bypass -File .\stop.ps1
 $ErrorActionPreference = 'SilentlyContinue'
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
     Where-Object { $_.CommandLine -like '*watchdog.ps1*' } |

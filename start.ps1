@@ -1,7 +1,8 @@
-﻿# 一键启动自动播放：右键 -> 使用 PowerShell 运行，或
-# powershell -ExecutionPolicy Bypass -File D:\wpx\dsh\zhihuishu-course\start.ps1
+﻿﻿# 一键启动自动播放（源码模式）：右键 -> 使用 PowerShell 运行，或
+# powershell -ExecutionPolicy Bypass -File .\start.ps1
 $ErrorActionPreference = 'SilentlyContinue'
-Set-Location 'D:\wpx\dsh\zhihuishu-course'
+$Root = $PSScriptRoot
+Set-Location $Root
 $env:PYTHONIOENCODING = 'utf-8'
 
 Write-Host '== 1. 清理旧进程 ==' -ForegroundColor Cyan
@@ -22,18 +23,18 @@ if (-not $edge) {
 Write-Host ('  已找到: ' + $edge.MainWindowTitle) -ForegroundColor Green
 
 Write-Host '== 3. 启动播放脚本 ==' -ForegroundColor Cyan
-Start-Process -FilePath 'python' -ArgumentList 'D:\wpx\dsh\zhihuishu-course\course.py' -WorkingDirectory 'D:\wpx\dsh\zhihuishu-course' -WindowStyle Hidden `
-    -RedirectStandardOutput 'D:\wpx\dsh\zhihuishu-course\course.out' -RedirectStandardError 'D:\wpx\dsh\zhihuishu-course\course.err'
+Start-Process -FilePath 'python' -ArgumentList (Join-Path $Root 'course.py') -WorkingDirectory $Root -WindowStyle Hidden `
+    -RedirectStandardOutput (Join-Path $Root 'course.out') -RedirectStandardError (Join-Path $Root 'course.err')
 Start-Sleep -Seconds 2
 
 Write-Host '== 4. 启动守护进程 watchdog ==' -ForegroundColor Cyan
 Start-Process -FilePath 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' `
-    -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'D:\wpx\dsh\zhihuishu-course\watchdog.ps1' -WindowStyle Hidden
+    -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Root 'watchdog.ps1') -WindowStyle Hidden
 
 Start-Sleep -Seconds 12
 Write-Host ''
 Write-Host '== 启动完成，最近日志 ==' -ForegroundColor Cyan
-Get-Content 'D:\wpx\dsh\zhihuishu-course\course.log' -Encoding UTF8 -Tail 6 | ForEach-Object { Write-Host '  ' + $_ }
+Get-Content (Join-Path $Root 'course.log') -Encoding UTF8 -Tail 6 | ForEach-Object { Write-Host '  ' + $_ }
 Write-Host ''
-Write-Host '进度随时看: powershell -ExecutionPolicy Bypass -File D:\wpx\dsh\zhihuishu-course\progress.ps1'
-Write-Host '要停止:     powershell -ExecutionPolicy Bypass -File D:\wpx\dsh\zhihuishu-course\stop.ps1'
+Write-Host ('进度随时看: powershell -ExecutionPolicy Bypass -File ' + (Join-Path $Root 'progress.ps1'))
+Write-Host ('要停止:     powershell -ExecutionPolicy Bypass -File ' + (Join-Path $Root 'stop.ps1'))

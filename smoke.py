@@ -8,7 +8,9 @@ except Exception:
     pass
 
 import importlib.util
-spec = importlib.util.spec_from_file_location('course', r'D:\wpx\dsh\zhihuishu-course\course.py')
+import os
+spec = importlib.util.spec_from_file_location(
+    'course', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'course.py'))
 course = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(course)
 

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """自动播放智慧树课程 v4：弹题自动答题、真实点击切节、验证码时停手留证。"""
 import ctypes
+import json
 import os
 import random
 import re
@@ -24,10 +25,26 @@ except Exception:
     except Exception:
         pass
 
-BASE = r'D:\wpx\dsh\zhihuishu-course'
+def app_dir():
+    """程序所在目录：源码模式取脚本目录，打包模式取 exe 目录。"""
+    if getattr(sys, 'frozen', False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+BASE = app_dir()
 LOG = os.path.join(BASE, 'course.log')
 SHOT = os.path.join(BASE, 'shots')
 IDXFILE = os.path.join(BASE, 'last_idx.txt')
+CONF = os.path.join(BASE, 'config.json')
+
+# 换机器时只需要改这里（或运行 app.py 的「标定滚轮位置」）
+DEFAULT_CONFIG = {
+    'dir_hover': [1700, 800],    # 滚轮悬停点，须落在左侧章节目录内
+    'scroll_zone': [400, 950],   # 目录项纵向可视区间，1080p 下标定
+    'total_sections': 0,         # 课程总节数，仅用于界面显示；0 表示未知
+}
+
 os.makedirs(SHOT, exist_ok=True)
 
 user32 = ctypes.windll.user32
@@ -59,6 +76,44 @@ SRCCOPY = 0x00CC0020
 DIB_RGB_COLORS = 0
 
 DIR_HOVER = (1700, 800)
+SCROLL_TOP = 400
+SCROLL_BOTTOM = 950
+
+
+def load_config():
+    cfg = {k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULT_CONFIG.items()}
+    try:
+        with open(CONF, 'r', encoding='utf-8') as f:
+            cfg.update(json.load(f))
+    except Exception:
+        pass
+    return cfg
+
+
+def save_config(cfg):
+    try:
+        with open(CONF, 'w', encoding='utf-8') as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+        return True
+    except Exception:
+        return False
+
+
+def apply_config(cfg):
+    global DIR_HOVER, SCROLL_TOP, SCROLL_BOTTOM
+    try:
+        DIR_HOVER = (int(cfg['dir_hover'][0]), int(cfg['dir_hover'][1]))
+    except Exception:
+        pass
+    try:
+        SCROLL_TOP, SCROLL_BOTTOM = int(cfg['scroll_zone'][0]), int(cfg['scroll_zone'][1])
+    except Exception:
+        pass
+
+
+if not os.path.exists(CONF):
+    save_config(DEFAULT_CONFIG)
+apply_config(load_config())
 
 
 class POINT(ctypes.Structure):
@@ -80,6 +135,19 @@ def log(msg):
     try:
         with open(LOG, 'a', encoding='utf-8') as f:
             f.write(line + '\n')
+    except Exception:
+        pass
+
+
+STATE_HOOK = None
+
+
+def report(state, detail=''):
+    """把状态推给界面层；无界面时静默忽略。"""
+    if STATE_HOOK is None:
+        return
+    try:
+        STATE_HOOK(state, detail)
     except Exception:
         pass
 
@@ -443,10 +511,10 @@ def scroll_into_view(target):
             cy = (r.top + r.bottom) / 2
         except Exception:
             return
-        if 400 <= cy <= 950:
+        if SCROLL_TOP <= cy <= SCROLL_BOTTOM:
             return
         user32.SetCursorPos(*DIR_HOVER)
-        delta = -720 if cy > 950 else 720
+        delta = -720 if cy > SCROLL_BOTTOM else 720
         for _ in range(2):
             user32.mouse_event(MOUSEEVENTF_WHEEL, 0, 0, ctypes.c_long(delta), 0)
             time.sleep(random.uniform(0.10, 0.20))
@@ -513,18 +581,29 @@ def start_play(win, st):
         log('点播放失败 %r' % e)
 
 
-def main():
+def stopped(stop_event):
+    return stop_event is not None and stop_event.is_set()
+
+
+def main(stop_event=None):
     log('=== v4 启动 ===')
+    report('search', '正在查找 Edge 窗口…')
     win = None
     for _ in range(60):
+        if stopped(stop_event):
+            log('启动阶段收到停止指令')
+            report('stopped', '')
+            return
         win = find_edge()
         if win:
             break
         time.sleep(2)
     if not win:
         log('未找到 Edge 窗口，退出')
+        report('error', '未找到标题含「智慧树」的 Edge 窗口')
         return
     log('绑定: ' + (win.Name or '')[:60])
+    report('bound', (win.Name or '')[:40])
 
     last_play_click = 0.0
     play_clicks = 0
@@ -541,6 +620,10 @@ def main():
 
     while True:
         try:
+            if stopped(stop_event):
+                log('收到停止指令，退出主循环')
+                report('stopped', '')
+                return
             keep_awake()
             try:
                 if not win.Exists(0.05):
@@ -564,6 +647,7 @@ def main():
                     if not c:
                         log('安全验证已消失，恢复自动操作')
                         challenge = False
+                        report('bound', '验证已完成，恢复自动操作')
                     else:
                         log('仍在安全验证中: %s（等待人工处理）' % c)
                 time.sleep(5)
@@ -574,6 +658,7 @@ def main():
                 if no_vjs in (5, 30):
                     log('警告: 播放器不在 (连续%d次)' % no_vjs)
                     save_shot('novjs')
+                    report('noplayer', '播放器不在，正在重试')
                 if no_vjs > 0 and no_vjs % 40 == 0 and refreshes < 3:
                     refreshes += 1
                     log('尝试刷新页面自恢复 (#%d)' % refreshes)
@@ -598,6 +683,7 @@ def main():
 
             if st['dialog']:
                 ensure_foreground(win)
+                report('quiz', '正在处理课中弹题')
                 try:
                     quiz_tries = handle_dialog_page(win, st['dlg_ctrl'], quiz_tries) or 0
                 except Exception as e:
@@ -610,6 +696,7 @@ def main():
                 items = list_items(win)
                 ci = current_index(items)
                 log('播放结束 current=%s/%d' % (ci, len(items)))
+                report('ended', ('第 %d 节结束，切换下一节' % (ci + 1)) if ci is not None else '本节结束')
                 if ci is None:
                     time.sleep(6)
                     continue
@@ -631,6 +718,7 @@ def main():
                 continue
 
             if 'vjs-paused' in vjs:
+                report('paused', '已暂停，正在恢复播放')
                 if play_clicks >= 3:
                     log('连续 3 次点击无效，检查验证/弹窗')
                     save_shot('stuck')
@@ -638,6 +726,7 @@ def main():
                     if c:
                         log('检测到安全验证: %s —— 停止自动点击，等待处理' % c)
                         challenge = True
+                        report('challenge', c)
                         for _ in range(3):
                             try:
                                 winsound.Beep(880, 250)
@@ -663,6 +752,8 @@ def main():
                     log('播放中')
                     last_state = 'playing'
                     play_clicks = 0
+                    cur_idx = load_idx()
+                    report('playing', ('第 %d 节' % (cur_idx + 1)) if cur_idx is not None else '播放中')
                 if time.time() - last_idx_check > 60:
                     last_idx_check = time.time()
                     try:
