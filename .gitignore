@@ -1,0 +1,21 @@
+# 运行时产物（含日志、截图、断点），不纳入版本管理
+course.log
+course.out
+course.err
+watchdog.log
+last_idx.txt
+shots/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
